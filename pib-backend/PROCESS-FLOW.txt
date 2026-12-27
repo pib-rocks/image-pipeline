@@ -1,0 +1,28 @@
+Linux workflow — process principles
+==================================
+
+This simplified process combines the principles of the
+[Raspberry Pi Image Compression and Distribution] article with the
+sanitation and compression choices used by this project.
+
+Article: https://pib-rocks.atlassian.net/wiki/spaces/kb/pages/940638209/Raspberry+Pi+Image+Compression+and+Distribution
+
+RUNNING RASPBERRY PI
+--------------------
+pib-backend/prepare-pib-template.sh --apply
+  `-> pib-backend/cleanup-pib.sh --apply
+              |-- check /boot/firmware mount before cleanup
+              |-- [tool] apt-get          autoremove / clean
+              |-- [tool] journalctl       rotate / vacuum
+              |-- [tool] systemd-tmpfiles clean by system policy
+              |-- remove known boot artifacts
+              `-- sanitize live root      known credentials, histories,
+                    |                     Hermes personal state, Wi-Fi,
+                    |                     logs and device identity
+                    `-- retain Docker data, installed software and models
+  `-> [tool] shutdown                    after successful cleanup
+
+Use the local console on a dedicated template robot. Capture after shutdown
+without booting the robot again. Active shell histories need separate attention.
+
+After shutdown, see ../linux/PROCESS-FLOW.txt for the host workflow.

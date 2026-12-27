@@ -26,7 +26,7 @@ In the selected Linux distribution, install the build dependencies.
 
 ```sh
 sudo apt update
-sudo apt install coreutils curl dmsetup e2fsprogs file findutils mount parted pigz psmisc python3 udev util-linux zstd
+sudo apt install coreutils curl dmsetup e2fsprogs file findutils kmod mount parted pigz psmisc python3 udev util-linux zstd
 ```
 
 `psmisc` provides `fuser`, used by the image-deletion helper to check whether files are open.
@@ -34,6 +34,8 @@ sudo apt install coreutils curl dmsetup e2fsprogs file findutils mount parted pi
 Seekable output is optional and requires `t2sz` in the selected WSL distribution. Install its Debian package from the [official releases](https://github.com/martinellimarco/t2sz/releases); ordinary builds do not need it. Use Raspberry Pi Imager 2.0.12 or newer for multi-frame Zstandard images.
 
 See [Seekable Zstandard for PIB images](SEEKABLE_ZSTD.md) for the feature rationale and reader-stack status.
+
+Before capture, verify the selected distro's kernel supports device-mapper snapshots. From an elevated Linux shell in that distro, run `uname -r`, `modprobe dm-snapshot || true`, and `dmsetup targets`. The output must include `snapshot`; a built-in target may be present even if modprobe fails. A custom kernel configured in Windows `.wslconfig` can lack this target even when WSL2 and `dmsetup` are installed. Prefer the standard WSL kernel if it supports your USB devices. Changing the kernel requires a WSL restart, which stops all distributions; save work and preserve the previous configuration first. Verify the SD reader separately.
 
 Install PiShrink v26.03.16 where `sudo` can find it, or pass its executable path with `--pishrink` when building manually. The snapshot adapter checks this version and required script patterns, and rejects unsupported versions. It uses PiShrink with `-n` to skip its update check and leaves first-boot root expansion enabled. The WSL kernel must support `dm-snapshot`. [PiShrink installation instructions](https://github.com/Drewsif/PiShrink#installation)
 

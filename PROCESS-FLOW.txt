@@ -1,0 +1,8 @@
+PIB image pipeline — process diagrams
+=====================================
+
+  pib-backend/PROCESS-FLOW.txt  Live robot cleanup candidates
+  linux/PROCESS-FLOW.txt        Simplified Linux host capture
+  wsl/PROCESS-FLOW.txt    Automated Windows/WSL implementation and optimizations
+
+Both diagrams use the project's cleanup principles and Zstandard compression.

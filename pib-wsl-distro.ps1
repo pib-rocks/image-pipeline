@@ -32,7 +32,7 @@ function Select-PibWslDistro {
     $prepared = @()
     if ($RepositoryPath) {
         $repoWsl = Convert-PibWindowsPathToWsl $RepositoryPath
-        $probe = 'repo="$1/wsl"; test -f "$repo/build-pib-image.sh" && test -f "$repo/cleanup-pib.sh" && test -f "$repo/find-pi-boot-disks.py" || exit 1; for tool in lsblk parted e2fsck resize2fs python3 file sha256sum losetup udevadm mount umount mountpoint findmnt zstd; do command -v "$tool" >/dev/null 2>&1 || exit 1; done; command -v pishrink.sh >/dev/null 2>&1'
+        $probe = 'repo="$1/wsl"; test -f "$repo/build-pib-image.sh" && test -f "$repo/cleanup-pib.sh" && test -f "$repo/find-pi-boot-disks.py" && test -f "$1/common/cleanup-target.sh" && test -f "$1/common/cleanup-netplan.sh" && test -f "$1/common/reset-device-identity.sh" && test -f "$repo/cleanup-pib-compact.sh" || exit 1; for tool in lsblk parted e2fsck resize2fs python3 file sha256sum losetup udevadm mount umount mountpoint findmnt zstd; do command -v "$tool" >/dev/null 2>&1 || exit 1; done; command -v pishrink.sh >/dev/null 2>&1'
         if ($RequireSeekableZstd) { $probe += ' && command -v t2sz >/dev/null 2>&1' }
         foreach ($candidate in $Installed) {
             $null = @(& $WslPath -d $candidate -u root -- bash -lc $probe -- $repoWsl 2>&1)

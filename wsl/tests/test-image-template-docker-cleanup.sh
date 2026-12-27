@@ -64,7 +64,21 @@ printf 'db\n' > "$ROOT/var/lib/containerd/io.containerd.metadata.v1.bolt/meta.db
 printf 'snapshot\n' > "$ROOT/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs"
 printf 'swap-data\n' > "$ROOT/var/swap"
 
-bash "$REPO_ROOT/wsl/cleanup-pib.sh" --root "$ROOT" --image-template --apply
+mkdir -p "$ROOT/root" "$ROOT/home/test-user" "$ROOT/tmp" "$ROOT/var/tmp"
+printf 'root:x:0:0:root:/root:/bin/bash\npib:x:1000:1000:pib:/home/pib:/bin/bash\ntest:x:1001:1001:test:/home/test-user:/bin/bash\n' > "$ROOT/etc/passwd"
+printf 'private\n' > "$ROOT/root/.bash_history"
+printf 'private\n' > "$ROOT/home/test-user/.zsh_history"
+printf 'private\n' > "$ROOT/home/pib/.bash_history"
+printf 'temporary\n' > "$ROOT/tmp/.hidden"
+printf 'temporary\n' > "$ROOT/var/tmp/file"
+bash "$REPO_ROOT/wsl/cleanup-pib.sh" --root "$ROOT" --template-offline --apply
+test -f "$ROOT/var/lib/docker/volumes/pib-data/_data/keep.txt"
+test -d "$ROOT/home/pib/.cache/pip"
+bash "$REPO_ROOT/wsl/cleanup-pib-compact.sh" --root "$ROOT" --apply
+test ! -e "$ROOT/root/.bash_history"
+test ! -e "$ROOT/home/test-user/.zsh_history"
+test ! -e "$ROOT/home/pib/.bash_history"
+test -z "$(find "$ROOT/tmp" "$ROOT/var/tmp" -mindepth 1 -print -quit)"
 
 test -d "$ROOT/var/lib/docker/containers"
 test -d "$ROOT/var/lib/docker/image"
@@ -104,6 +118,8 @@ test ! -e "$ROOT/home/pib/.hermes/mcp-tokens"
 NO_PIB_ROOT="$TMP_ROOT/no-pib-root"
 mkdir -p "$NO_PIB_ROOT/etc" "$NO_PIB_ROOT/usr" "$NO_PIB_ROOT/var"
 printf 'ID=debian\n' > "$NO_PIB_ROOT/etc/os-release"
-bash "$REPO_ROOT/wsl/cleanup-pib.sh" --root "$NO_PIB_ROOT" --image-template
+printf 'raspberrypi\n' > "$NO_PIB_ROOT/etc/hostname"
+printf '127.0.0.1 localhost\n' > "$NO_PIB_ROOT/etc/hosts"
+bash "$REPO_ROOT/wsl/cleanup-pib.sh" --root "$NO_PIB_ROOT" --template-offline
 test ! -e "$NO_PIB_ROOT/home/pib"
 printf 'PASS: user state, credentials, swap, disposable caches, Docker images, and containerd layers removed; Hermes installation retained.\n'

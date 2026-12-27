@@ -1,0 +1,61 @@
+WSL image pipeline — process and calls
+=================================
+
+WINDOWS -> WSL IMAGE BUILD
+--------------------------
+start-pib-image-build.cmd
+  `-> start-pib-image-build.ps1                 Windows launcher
+        |-- pib-workspace.ps1                   sourced workspace helpers
+        |-- Windows / WSL / USB preparation      select and attach reader
+        `-> wsl.exe -> wsl/build-pib-image.sh     Linux build orchestrator
+              |
+              |  1. Validate kernel, source and workspace
+              |-- find-pi-boot-disks.py           inspect card when applicable
+              |  Prepare the workspace before capture
+              |-- prepare-pishrink-snapshot.py     check supported PiShrink
+              |
+              |  2. Capture once or reuse a raw image
+              |-- [tool] dd -> tee -> sha256sum   card -> raw image + hash
+              |  Reused images can be checked against their capture report.
+              |
+              |  3. Create a device-mapper COW snapshot
+              |-- [tool] losetup / dmsetup         raw image is read-only
+              |  Writes go to the snapshot changes file in the workspace.
+              |  Mount the snapshot's root and boot partitions.
+              |
+              |  4. Sanitize the snapshot
+              |-- cleanup-pib.sh                 --root ROOT, template mode
+              |  Remove boot seed files and zero free FAT clusters.
+              |  Unmount partitions before shrinking.
+              |
+              |  5. Shrink the snapshot
+              |-- [tool] PiShrink via adapter     shrink / zero free ext4
+              |
+              |  6. Stream output
+              |-- hash-image-stream.py           hash uncompressed bytes
+              |-- [tool] zstd or t2sz             compress stream
+              |-- hash-image-stream.py           hash compressed bytes
+              |
+              |  7. Publish local artifacts
+              |-- create-pib-imager-manifest.py   write Imager manifest
+              `-> update-pib-imager-catalog.py    update local catalog
+
+The compression stages form one pipeline, not three full-image passes.
+The source card and raw capture remain unchanged by sanitation and shrinking.
+The build orchestrator owns mount, loop and snapshot cleanup on exit.
+The Windows launcher handles reader detachment when it attached the reader.
+
+Both cleanup-pib.sh implementations preserve Docker data. With
+--compact-template, the WSL orchestrator additionally calls
+cleanup-pib-compact.sh to remove Docker/containerd data and selected caches.
+See ../pib-backend/PROCESS-FLOW.txt for the simplified Linux process principles.
+
+OTHER ENTRY POINTS
+------------------
+resume-pib-image-capture.ps1 / resume-pib-image-capture.sh
+  Recover an interrupted capture before building from a raw image.
+
+mount-pib-workspace.ps1 / repair-pib-workspace.ps1
+  Separate workspace mounting and explicit recovery entry points.
+
+See ../OPERATIONS.md, ../SANITATION.md and ../WORKSPACE.md for details.

@@ -52,6 +52,19 @@ free -h
 swapon --show
 ~~~
 
+### Verify kernel capabilities for image snapshots
+
+A working WSL2 distro and an installed `dmsetup` do not establish snapshot support. In the selected distro, as root, check:
+
+~~~sh
+uname -r
+zcat /proc/config.gz | grep -E '^(CONFIG_DM_SNAPSHOT=|# CONFIG_DM_SNAPSHOT is not set)' || true
+modprobe dm-snapshot || true
+dmsetup targets
+~~~
+
+Require a `snapshot` target in the last output. A built-in target also works even if modprobe fails. If the target is absent, mark image builds unready before capture. Inspect the active kernel and the Windows `.wslconfig` kernel/kernelModules overrides. A custom USB kernel can omit snapshot support. Prefer the standard WSL kernel when it meets the operator's USB requirements; verify the target after any authorized restart. Do not edit global WSL settings or run `wsl --shutdown` without operator authorization. Shutdown affects all running WSL distributions. Preserve the previous configuration for rollback. Verify the actual SD reader separately when available.
+
 Treat `systemctl` as a status probe, not a single pass/fail gate. A newly started WSL distro can report `starting`; check again after startup settles. `degraded`, `offline`, or a nonzero `systemctl` exit needs investigation, but judge capture readiness from the required pipeline commands, device access, and workspace checks too. A diagnostic service-state result alone does not establish that image capture will fail.
 
 For a PIB image workspace requested on a removable SSD, check the configured Windows volume and VHDX file first. Distinguish a disconnected or inaccessible SSD/VHDX from an accessible VHDX that is merely not attached or mounted in WSL. For a readiness-only mount check, run `.\mount-pib-workspace.ps1` from the repository root; it attaches the configured VHDX if needed, mounts read-write, and verifies the ext4 type, `pib-storage` label, UUID, and workspace directory. It may require visible Administrator PowerShell. For a build, the launcher attaches the VHDX only when the external workspace is explicitly selected with `-WorkspaceDirectory /mnt/pib-storage/pib-work`; with no workspace option it uses an already mounted `/mnt/pib-storage/pib-work`, otherwise it chooses `/var/lib/pib-image-work` and asks for local-storage confirmation. After attachment, verify that `findmnt -T /mnt/pib-storage/pib-work` resolves to the expected filesystem and that mount options include `rw`; `df` alone does not prove the mount source or mode. If an explicitly requested external path resolves to `/` or another local WSL filesystem, stop before writing image data; do not silently switch storage. If the SSD or VHDX is unavailable, report the precise finding to the caller so the workspace choice can be made. When local WSL storage is intentionally selected instead, inspect the actual chosen workspace path and its filesystem, check both WSL free space and physical free space on the Windows volume backing its VHDX, and let the pipeline ask for local-storage confirmation. Use the capacity guidance in [workspace and storage](../../../WORKSPACE.md).

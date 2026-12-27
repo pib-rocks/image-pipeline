@@ -12,7 +12,6 @@ SOURCE_IMAGE=""
 RAW_CAPTURE_PART=""
 VERIFY_SOURCE=0
 VERIFY_ARCHIVE=0
-TEMPLATE_MODE=--template-offline
 COMPACT_TEMPLATE_SELECTED=0
 OFFLINE_TEMPLATE_SELECTED=0
 WORKSPACE_DIR="/var/lib/pib-image-work"
@@ -254,12 +253,10 @@ while (($#)); do
       ;;
     --template-offline)
       OFFLINE_TEMPLATE_SELECTED=1
-      TEMPLATE_MODE=--template-offline
       shift
       ;;
     --compact-template)
       COMPACT_TEMPLATE_SELECTED=1
-      TEMPLATE_MODE=--image-template
       shift
       ;;
     --comment)
@@ -347,12 +344,20 @@ required_commands=(lsblk readlink realpath dirname findmnt blockdev dd sha256sum
 for command_name in "${required_commands[@]}"; do
   command -v "$command_name" >/dev/null 2>&1 || fail "required command is missing: $command_name"
 done
+modprobe dm-snapshot 2>/dev/null || true  # A built-in target needs no module load.
+dmsetup targets | grep -Eq '^snapshot[[:space:]]' || fail 'WSL kernel lacks the dm-snapshot target. Check the active kernel and .wslconfig before capture.'
 if (( SEEKABLE_ZSTD )); then
   command -v t2sz >/dev/null 2>&1 || fail 'seekable Zstandard output requires t2sz; install it from https://github.com/martinellimarco/t2sz/releases.'
   command -v nproc >/dev/null 2>&1 || fail 'seekable Zstandard output requires nproc from coreutils.'
 fi
 command -v "$PISHRINK" >/dev/null 2>&1 || fail "PiShrink executable not found: $PISHRINK"
 [[ -f "$SCRIPT_DIR/cleanup-pib.sh" ]] || fail "cleanup script is missing: $SCRIPT_DIR/cleanup-pib.sh"
+for helper in cleanup-target.sh cleanup-netplan.sh reset-device-identity.sh; do
+  [[ -f "$SCRIPT_DIR/../common/$helper" ]] || fail "Missing common cleanup helper: $helper"
+done
+if (( COMPACT_TEMPLATE_SELECTED )); then
+  [[ -f "$SCRIPT_DIR/cleanup-pib-compact.sh" ]] || fail 'compact cleanup script is missing.'
+fi
 [[ -f "$SCRIPT_DIR/create-pib-imager-manifest.py" ]] || fail 'Imager manifest generator is missing.'
 [[ -f "$SCRIPT_DIR/find-pi-boot-disks.py" ]] || fail 'PIB image scanner is missing.'
 [[ -f "$SCRIPT_DIR/prepare-pishrink-snapshot.py" ]] || fail 'snapshot PiShrink adapter is missing.'
@@ -665,7 +670,7 @@ cleanup_runtime() {
     say "Raspberry Pi Imager manifest: $FINAL_MANIFEST"
     say "Shared Raspberry Pi Imager catalog: $CATALOG"
     say "Filesystem bytes: used=$IMAGE_DATA_BYTES free=$IMAGE_FS_FREE_BYTES available=$IMAGE_FS_AVAILABLE_BYTES"
-    if [[ "$TEMPLATE_MODE" == --template-offline ]]; then
+    if (( ! COMPACT_TEMPLATE_SELECTED )); then
       say 'Offline template retained Docker/containerd state and caches. Retained application data was not audited for secrets.'
     else
       say 'Compact template removed Docker/containerd images, containers, caches, and volumes.'
@@ -702,6 +707,8 @@ say "Compressed output directory: $COMPRESSED_OUTPUT_DIR ($COMPRESSED_FS_TYPE)"
 say "WSL working directory: $WORK_BASE ($WORK_FS_TYPE)"
 say 'The selected input is read only. Image changes are written to a device-mapper snapshot.'
 
+PISHRINK_ADAPTER="$WORK_BASE/pishrink-snapshot.sh"
+python3 "$SCRIPT_DIR/prepare-pishrink-snapshot.py" "$(command -v "$PISHRINK")" "$PISHRINK_ADAPTER" || fail 'unsupported PiShrink version for snapshot mode.'
 begin_stage 'raw capture and snapshot preparation'
 if [[ -n "$SOURCE_IMAGE" ]]; then
   RAW_BYTES="$(stat -c '%s' -- "$RAW_IMAGE")"
@@ -749,7 +756,6 @@ if [[ -z "$SOURCE_IMAGE" ]]; then
 fi
 say "Immutable source capture: bytes=$RAW_BYTES sha256=$RAW_SHA256 hash_status=$RAW_HASH_STATUS"
 (( RAW_BYTES % 512 == 0 )) || fail 'source image size must be a multiple of 512 bytes.'
-modprobe dm-snapshot || fail 'could not load device-mapper snapshot support.'
 SOURCE_LOOP="$(losetup --find --show --read-only "$RAW_IMAGE")" || fail 'could not attach source image read-only.'
 truncate -s "$((RAW_BYTES + 1073741824))" "$WORK_IMAGE"
 COW_LOOP="$(losetup --find --show "$WORK_IMAGE")" || fail 'could not attach snapshot changes file.'
@@ -800,7 +806,7 @@ say "Detected installed software versions: pib-backend=$BACKEND_VERSION cerebra=
 say "Repository HEAD and modifications: pib-backend=$BACKEND_COMMIT modified=$BACKEND_MODIFIED; cerebra=$CEREBRA_COMMIT modified=$CEREBRA_MODIFIED"
 say "Detected operating system: $OS_VERSION"
 
-if [[ "$TEMPLATE_MODE" == --template-offline ]]; then
+if (( ! COMPACT_TEMPLATE_SELECTED )); then
   begin_stage 'offline template sanitation'
   say 'Running offline template cleanup against the copied root filesystem; Docker/containerd state and models are retained.'
 else
@@ -809,8 +815,8 @@ else
 fi
 CLEANUP_LOG="$WORK_BASE/cleanup-pib.log"
 if (( VERBOSE )); then
-  bash "$SCRIPT_DIR/cleanup-pib.sh" --root "$ROOT_MOUNT" "$TEMPLATE_MODE" --apply
-elif bash "$SCRIPT_DIR/cleanup-pib.sh" --root "$ROOT_MOUNT" "$TEMPLATE_MODE" --apply >"$CLEANUP_LOG" 2>&1; then
+  bash "$SCRIPT_DIR/cleanup-pib.sh" --root "$ROOT_MOUNT" --template-offline --apply
+elif bash "$SCRIPT_DIR/cleanup-pib.sh" --root "$ROOT_MOUNT" --template-offline --apply >"$CLEANUP_LOG" 2>&1; then
   cat "$CLEANUP_LOG" >> "$REPORT"
 else
   cleanup_status=$?
@@ -822,6 +828,12 @@ else
     cat "$CLEANUP_LOG" >&2
   fi
   fail "template sanitation failed with exit code $cleanup_status; full utility output is saved in $REPORT."
+fi
+
+if (( COMPACT_TEMPLATE_SELECTED )); then
+  begin_stage 'compact cleanup'
+  bash "$SCRIPT_DIR/cleanup-pib-compact.sh" --root "$ROOT_MOUNT" --apply ||
+    fail 'Compact cleanup failed.'
 fi
 
 say 'Removing stale first-boot customization and PIB bootstrap files from the copied boot partition.'
@@ -884,10 +896,8 @@ detach_snapshot_partitions
 
 begin_stage 'PiShrink'
 say 'Shrinking the snapshot with a checked PiShrink adapter; free ext4 blocks are zero-filled and first-boot root expansion is retained.'
-PISHRINK_ADAPTER="$WORK_BASE/pishrink-snapshot.sh"
 PISHRINK_SIZE_FILE="$WORK_BASE/shrunk-size"
 printf '%s\n' "$RAW_BYTES" > "$PISHRINK_SIZE_FILE"
-python3 "$SCRIPT_DIR/prepare-pishrink-snapshot.py" "$(command -v "$PISHRINK")" "$PISHRINK_ADAPTER" || fail 'unsupported PiShrink version for snapshot mode.'
 PIB_PISHRINK_SIZE_FILE="$PISHRINK_SIZE_FILE" bash "$PISHRINK_ADAPTER" -n "$SNAPSHOT_DEV"
 SHRUNK_BYTES="$(cat "$PISHRINK_SIZE_FILE")"
 [[ "$SHRUNK_BYTES" =~ ^[0-9]+$ ]] && (( SHRUNK_BYTES > 0 && SHRUNK_BYTES <= RAW_BYTES )) || fail 'invalid shrunk image length.'

@@ -1,0 +1,25 @@
+Linux host workflow — process principles
+======================================
+
+Prepare and shut down the robot first. See ../pib-backend/PROCESS-FLOW.txt.
+
+SEPARATE LINUX PROCESSING HOST
+------------------------------
+Connect the card or SSD to the host and identify the source device.
+  |
+  `-> check PiShrink adapter             before capture
+        |
+        `-> [tool] dd                          read source -> raw .img
+        |
+        `-> check boot residue / zero FAT     captured copy only
+              |
+              `-> [tool] PiShrink              shrink when possible / zero ext4
+              |
+              `-> [tool] zstd            compress -> .img.zst
+                    |
+                    `-> Raspberry Pi Imager
+
+The host entry point is linux/build-pib-image.sh. The live scripts handle
+robot preparation in pib-backend/. The WSL build implements capture, snapshot sanitation,
+shrinking and streaming compression with additional checks; see
+../wsl/PROCESS-FLOW.txt.
